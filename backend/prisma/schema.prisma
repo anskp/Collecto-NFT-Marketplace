@@ -1,0 +1,233 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  username     String   @unique
+  password     String
+  bio          String?  @db.Text
+  location     String?
+  profileImage String?  @map("profile_image")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  wallets            Wallet[]
+  collections        Collection[]
+  rwaTokens          RWAToken[]
+  nfts               NFT[]
+  buyerTransactions  Transaction[] @relation("BuyerTransactions")
+  sellerTransactions Transaction[] @relation("SellerTransactions")
+  listings           Listing[]
+  tokenListings      TokenListing[] @relation("TokenListingSeller")
+  tokenBuys          TokenTransaction[] @relation("TokenBuyer")
+  tokenSales         TokenTransaction[] @relation("TokenSeller")
+  auditLogs          AuditLog[]
+
+  @@map("users")
+}
+
+model Wallet {
+  id           String   @id @default(cuid())
+  userId       String   @map("user_id")
+  address      String   @unique
+  blockchain   String   // 'ethereum' or 'solana'
+  encryptedKey String   @map("encrypted_key")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nfts         NFT[]
+  buyerTransactions  Transaction[] @relation("BuyerWalletTransactions")
+  sellerTransactions Transaction[] @relation("SellerWalletTransactions")
+
+  @@map("wallets")
+}
+
+model Collection {
+  id              String   @id @default(cuid())
+  name            String
+  symbol          String
+  description     String?  @db.Text
+  image           String?
+  contractAddress String   @unique @map("contract_address")
+  blockchain      String   // 'ethereum' or 'solana'
+  maxSupply       Int      @map("max_supply")
+  mintPrice       String   @map("mint_price") // Stored as string to handle big numbers
+  creatorId       String   @map("creator_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  creator         User     @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  nfts            NFT[]
+
+  @@map("collections")
+}
+
+model RWAToken {
+  id              String   @id @default(cuid())
+  name            String
+  symbol          String
+  description     String?  @db.Text
+  icon            String?  // Icon identifier or custom SVG data
+  initialSupply   String   @map("initial_supply") // Stored as string
+  contractAddress String   @unique @map("contract_address")
+  blockchain      String   // 'ethereum' or 'solana'
+  creatorId       String   @map("creator_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  creator         User     @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  listings        TokenListing[]
+  transactions    TokenTransaction[]
+
+  @@map("rwa_tokens")
+}
+
+model NFT {
+  id           String   @id @default(cuid())
+  tokenId      String   @map("token_id")
+  collectionId String   @map("collection_id")
+  metadata     Json     // Store NFT metadata as JSON
+  ownerId      String   @map("owner_id")
+  walletId     String   @map("wallet_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  collection      Collection   @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  owner           User         @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  wallet          Wallet       @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  listings        Listing[]
+  transactions    Transaction[]
+
+  @@unique([tokenId, collectionId])
+  @@map("nfts")
+}
+
+model Listing {
+  id                  String    @id @default(cuid())
+  nftId               String    @map("nft_id")
+  sellerId            String    @map("seller_id")
+  price               Decimal   @db.Decimal(18, 8)
+  currency            String    @default("ETH") // 'ETH' or 'SOL'
+  status              String    @default("active") // 'active', 'sold', 'cancelled'
+  blockchainListingId String?   @map("blockchain_listing_id") // On-chain listing ID
+  expiresAt           DateTime? @map("expires_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  nft         NFT          @relation(fields: [nftId], references: [id], onDelete: Cascade)
+  seller      User         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@map("listings")
+}
+
+model Transaction {
+  id            String   @id @default(cuid())
+  listingId     String?  @map("listing_id")
+  nftId         String   @map("nft_id")
+  buyerId       String   @map("buyer_id")
+  sellerId      String   @map("seller_id")
+  buyerWalletId String   @map("buyer_wallet_id")
+  sellerWalletId String  @map("seller_wallet_id")
+  amount        Decimal  @db.Decimal(18, 8)
+  currency      String   @default("ETH")
+  platformFee  Decimal  @db.Decimal(18, 8) @map("platform_fee")
+  txHash        String   @unique @map("tx_hash")
+  blockchain    String   // 'ethereum' or 'solana'
+  status        String   @default("pending") // 'pending', 'confirmed', 'failed'
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  listing       Listing?  @relation(fields: [listingId], references: [id], onDelete: SetNull)
+  nft           NFT      @relation(fields: [nftId], references: [id], onDelete: Cascade)
+  buyer         User     @relation("BuyerTransactions", fields: [buyerId], references: [id], onDelete: Cascade)
+  seller        User     @relation("SellerTransactions", fields: [sellerId], references: [id], onDelete: Cascade)
+  buyerWallet   Wallet   @relation("BuyerWalletTransactions", fields: [buyerWalletId], references: [id], onDelete: Cascade)
+  sellerWallet  Wallet   @relation("SellerWalletTransactions", fields: [sellerWalletId], references: [id], onDelete: Cascade)
+
+  @@map("transactions")
+}
+
+model TokenListing {
+  id                  String   @id @default(cuid())
+  tokenId             String   @map("token_id")
+  sellerId            String   @map("seller_id")
+  amount              String   // Amount of tokens for sale
+  pricePerToken       String   @map("price_per_token")
+  currency            String   @default("ETH")
+  status              String   @default("active") // 'active', 'sold', 'cancelled'
+  blockchainListingId String?  @map("blockchain_listing_id")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  token        RWAToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  seller       User @relation("TokenListingSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+  transactions TokenTransaction[]
+
+  @@map("token_listings")
+}
+
+model TokenTransaction {
+  id            String   @id @default(cuid())
+  listingId     String   @map("listing_id")
+  tokenId       String   @map("token_id")
+  buyerId       String   @map("buyer_id")
+  sellerId      String   @map("seller_id")
+  amount        String   // Amount of tokens bought
+  pricePerToken String   @map("price_per_token")
+  totalPrice    String   @map("total_price")
+  currency      String   @default("ETH")
+  platformFee   String   @map("platform_fee")
+  txHash        String   @unique @map("tx_hash")
+  blockchain    String   // 'ethereum' or 'solana'
+  status        String   @default("pending") // 'pending', 'confirmed', 'failed'
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  listing TokenListing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  token   RWAToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  buyer   User @relation("TokenBuyer", fields: [buyerId], references: [id], onDelete: Cascade)
+  seller  User @relation("TokenSeller", fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@map("token_transactions")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  action    String   // 'create', 'update', 'delete', 'buy', 'sell', etc.
+  resource  String   // 'nft', 'listing', 'transaction', etc.
+  resourceId String  @map("resource_id")
+  details   Json?    // Additional details as JSON
+  ipAddress String?  @map("ip_address")
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("audit_logs")
+}
+
+
